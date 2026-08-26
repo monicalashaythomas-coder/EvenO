@@ -69,6 +69,10 @@ class DigitEvenOddBot:
             min_edge_sigma_multiple=t.min_edge_sigma_multiple,
             min_models_agreeing=t.min_models_agreeing,
             min_markov_state_count=t.min_markov_state_count,
+            ljung_box_lags=t.ljung_box_lags,
+            arma_ar_order=t.arma_ar_order,
+            arma_ma_order=t.arma_ma_order,
+            arma_min_n=t.arma_min_n,
         )
 
         self.pnl = PnLLedger(starting_balance=100.0)  # overwritten once connect() reports the real balance
@@ -82,7 +86,7 @@ class DigitEvenOddBot:
         for symbol in t.symbols:
             self.buffers[symbol] = RollingDigitBuffer(t.buffer_size)
             self.markov_layers[symbol] = MarkovLayer(orders=tuple(t.markov_orders))
-            model_names = ["zscore"] + [f"markov_order_{o}" for o in t.markov_orders]
+            model_names = ["zscore", "arma"] + [f"markov_order_{o}" for o in t.markov_orders]
             self.learners[symbol] = Learner(
                 model_names,
                 learning_rate=t.weight_learning_rate,
@@ -342,6 +346,12 @@ class DigitEvenOddBot:
                 "markov1_edge": markov_edges.get(1),
                 "markov2_edge": markov_edges.get(2),
                 "markov3_edge": markov_edges.get(3),
+                "ljungbox_q": result.ljung_box.q_stat if result.ljung_box else None,
+                "ljungbox_p": result.ljung_box.p_value if result.ljung_box else None,
+                "runs_z": result.runs.z if result.runs else None,
+                "runs_p": result.runs.p_value if result.runs else None,
+                "arma_edge": next((v.edge for v in result.votes if v.name == "arma" and v.available), None),
+                "arma_se": next((v.se for v in result.votes if v.name == "arma" and v.available), None),
                 "reasons": "; ".join(result.reasons),
             },
         )

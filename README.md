@@ -69,3 +69,55 @@ project.
 
 Same list as digit_over_bot's README, minus `BARRIER` (doesn't exist
 here).
+
+## Intelligence layer: Ljung-Box, ARMA, and the runs test
+
+On top of chi-square / z-score / Markov orders 1-3, three more model layers
+now feed the ensemble (`src/ensemble.py`):
+
+- **Ljung-Box** (`src/stats/ljung_box.py`) -- tests for joint
+  autocorrelation across several lags at once (`LJUNG_BOX_LAGS`, default
+  10), instead of eyeballing one lag at a time. A GATE, like chi-square:
+  it flags whether serial structure exists and which lag is carrying the
+  most of it, but doesn't produce its own probability estimate.
+- **Runs test** (`src/stats/runs_test.py`) -- Wald-Wolfowitz test on
+  same-parity streak lengths. Also a GATE: fewer runs than chance means
+  momentum (bet the last digit's parity repeats), more runs than chance
+  means alternation (bet it flips).
+- **ARMA** (`src/stats/arma.py`) -- an actual autoregressive /
+  moving-average forecaster on the parity series, turned into a real
+  edge/se and combined into the same inverse-variance ensemble as zscore
+  and Markov (`ARMA_AR_ORDER`=3, `ARMA_MA_ORDER`=1, `ARMA_MIN_N`=150 by
+  default; set `ARMA_MA_ORDER=0` for pure AR). Fit via Yule-Walker
+  (AR-only) or the two-stage Hannan-Rissanen procedure (when
+  `ARMA_MA_ORDER>0`) rather than iterative MLE, specifically so it's cheap
+  enough to refit from scratch on the whole window every tick, the same
+  way chi-square/z-score/Markov already are -- benchmarked at ~6ms per
+  full evaluation on a 1000-digit window, negligible next to Deriv's tick
+  cadence.
+
+Ljung-Box and the runs test slot into `agreement_count`/`votes_available`
+exactly where chi-square already did (a gate only counts as agreement when
+it's significant AND points the same way the combined edge does). ARMA
+slots in next to zscore as a genuine `ModelVote`, learned and reweighted by
+`src/learner.py` like every other quantitative model.
+
+**`MIN_MODELS_AGREEING` was retuned, not left alone, because the pool it's
+checked against got bigger.** `votes_available` is a live count of however
+many models/gates actually returned a result that tick, capped by how many
+exist at all. Before this layer: zscore + markov(1,2,3) + chi2 = 5 possible
+slots, and `MIN_MODELS_AGREEING=4` meant "80% of everything must agree."
+After adding arma + ljung_box + runs, the ceiling is 8 slots (zscore, arma,
+markov×3, chi2, ljung_box, runs) -- leaving the threshold at 4 would have
+quietly dropped the bar to 50% agreement instead of 80%, without anyone
+choosing that. The default is now `6` (75%, the closest whole count to the
+original ratio) specifically to hold the bar roughly where it was rather
+than silently loosening it. Retune from there against a backtest, not by
+assuming 6 is the right number for a bidirectional Even/Odd stream -- it's
+a preserved-ratio starting point, not a validated one.
+
+`describe()`'s log line now also prints `lb=...` and `runs=...` alongside
+the existing `chi2=...`, and `digit_evenodd_ensemble_log` has matching
+`ljungbox_q`, `ljungbox_p`, `runs_z`, `runs_p`, `arma_edge`, `arma_se`
+columns (added via `alter table ... add column if not exists`, so
+re-running `schema.sql` against an existing project is safe).

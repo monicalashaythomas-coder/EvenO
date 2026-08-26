@@ -45,9 +45,24 @@ create table if not exists digit_evenodd_ensemble_log (
     markov1_edge numeric,
     markov2_edge numeric,
     markov3_edge numeric,
+    ljungbox_q numeric,
+    ljungbox_p numeric,
+    runs_z numeric,
+    runs_p numeric,
+    arma_edge numeric,
+    arma_se numeric,
     reasons text,
     created_at timestamptz not null default now()
 );
+
+-- Adds the Ljung-Box / runs-test / ARMA columns above if this table was
+-- created by an older version of this schema -- safe to run either way.
+alter table digit_evenodd_ensemble_log add column if not exists ljungbox_q numeric;
+alter table digit_evenodd_ensemble_log add column if not exists ljungbox_p numeric;
+alter table digit_evenodd_ensemble_log add column if not exists runs_z numeric;
+alter table digit_evenodd_ensemble_log add column if not exists runs_p numeric;
+alter table digit_evenodd_ensemble_log add column if not exists arma_edge numeric;
+alter table digit_evenodd_ensemble_log add column if not exists arma_se numeric;
 
 create table if not exists digit_markov_state (
     symbol text not null,

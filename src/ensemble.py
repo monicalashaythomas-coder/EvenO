@@ -21,14 +21,33 @@ splits the digit space exactly in half:
    asymmetry -- a combined edge favoring Even fires DIGITEVEN, one
    favoring Odd fires DIGITODD. Every signal is usable, not just half of
    them.
+
+Three more model layers on top of what's described above, added to widen
+the ensemble beyond "does the marginal distribution look off" (chi-square)
+and "does one specific recent history look off" (Markov):
+
+- Ljung-Box (src/stats/ljung_box.py) and the runs test
+  (src/stats/runs_test.py) are GATES, exactly like chi-square -- they
+  detect whether a specific kind of structure (joint multi-lag
+  autocorrelation; lag-1 streak/alternation behavior) is present and which
+  way it points, but don't feed the inverse-variance edge combination
+  themselves. They only count toward `agreement_count` when significant
+  AND pointing the same way as the combined quantitative edge.
+- ARMA (src/stats/arma.py) IS a quantitative vote, same shape as zscore and
+  each Markov order -- it produces its own edge/se and enters the
+  inverse-variance combination and the significant-agreement count exactly
+  like they do.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
 
+from src.stats import arma
 from src.stats.chi_square import ChiSquareResult, goodness_of_fit
+from src.stats.ljung_box import LjungBoxResult, joint_autocorrelation_test
 from src.stats.markov import MarkovEstimate, MarkovLayer
+from src.stats.runs_test import RunsTestResult, runs_test
 from src.stats.zscore import ZScoreResult, even_proportion_test
 
 P_FAIR = 0.5
@@ -65,6 +84,8 @@ class EnsembleResult:
     chi2: ChiSquareResult | None = None
     zscore: ZScoreResult | None = None
     markov_per_order: dict[int, MarkovEstimate | None] = field(default_factory=dict)
+    ljung_box: LjungBoxResult | None = None
+    runs: RunsTestResult | None = None
 
 
 class Ensemble:
@@ -75,12 +96,20 @@ class Ensemble:
         min_edge_sigma_multiple: float,
         min_models_agreeing: int,
         min_markov_state_count: float,
+        ljung_box_lags: int = 10,
+        arma_ar_order: int = 3,
+        arma_ma_order: int = 1,
+        arma_min_n: int = 150,
     ) -> None:
         self.alpha = alpha
         self.min_edge = min_edge
         self.min_edge_sigma_multiple = min_edge_sigma_multiple
         self.min_models_agreeing = min_models_agreeing
         self.min_markov_state_count = min_markov_state_count
+        self.ljung_box_lags = ljung_box_lags
+        self.arma_ar_order = arma_ar_order
+        self.arma_ma_order = arma_ma_order
+        self.arma_min_n = arma_min_n
 
     def evaluate(
         self,
@@ -95,6 +124,11 @@ class Ensemble:
         chi2 = goodness_of_fit(digits_window, self.alpha)
         zscore = even_proportion_test(digits_window, self.alpha)
         markov_orders = markov.predict_per_order(digits_window, self.min_markov_state_count)
+        ljung_box = joint_autocorrelation_test(digits_window, self.ljung_box_lags, self.alpha)
+        runs = runs_test(digits_window, self.alpha)
+        arma_result = arma.evaluate(
+            digits_window, self.arma_ar_order, self.arma_ma_order, self.alpha, self.arma_min_n
+        )
 
         votes: list[ModelVote] = []
 
@@ -111,6 +145,20 @@ class Ensemble:
             )
         else:
             votes.append(ModelVote(name="zscore", available=False))
+
+        if arma_result is not None:
+            votes.append(
+                ModelVote(
+                    name="arma",
+                    available=True,
+                    edge=arma_result.edge,
+                    se=arma_result.se,
+                    significant=arma_result.significant,
+                    weight=model_weights.get("arma", 1.0),
+                )
+            )
+        else:
+            votes.append(ModelVote(name="arma", available=False))
 
         for order in sorted(markov_orders.keys()):
             est = markov_orders[order]
@@ -142,13 +190,25 @@ class Ensemble:
             combined_edge = None
             combined_se = None
 
+        proposed_even = (combined_edge or 0.0) > 0
+
         chi2_vote_agrees = False
         if chi2 is not None:
             chi2_direction_even = chi2.even_direction_score > 0
-            proposed_even = (combined_edge or 0.0) > 0
             chi2_vote_agrees = chi2.significant and (chi2_direction_even == proposed_even)
 
-        proposed_even = (combined_edge or 0.0) > 0
+        lb_vote_agrees = False
+        if ljung_box is not None and ljung_box.significant:
+            ref_idx = -ljung_box.dominant_lag
+            if abs(ref_idx) <= len(digits_window):
+                ref_even = digits_window[ref_idx] % 2 == 0
+                lb_direction_even = ref_even if ljung_box.dominant_direction > 0 else not ref_even
+                lb_vote_agrees = lb_direction_even == proposed_even
+
+        runs_vote_agrees = False
+        if runs is not None:
+            runs_vote_agrees = runs.significant and (runs.predicted_even == proposed_even)
+
         direction = None
         if combined_edge is not None:
             direction = Direction.EVEN if proposed_even else Direction.ODD
@@ -162,10 +222,15 @@ class Ensemble:
             same_direction = (v.edge > 0) == proposed_even
             if same_direction and v.significant:
                 agreement_count += 1
-        if chi2 is not None:
-            votes_available += 1
-            if chi2_vote_agrees:
-                agreement_count += 1
+        for gate_present, gate_agrees in (
+            (chi2 is not None, chi2_vote_agrees),
+            (ljung_box is not None, lb_vote_agrees),
+            (runs is not None, runs_vote_agrees),
+        ):
+            if gate_present:
+                votes_available += 1
+                if gate_agrees:
+                    agreement_count += 1
 
         should_trade = False
         abs_edge = abs(combined_edge) if combined_edge is not None else None
@@ -205,6 +270,8 @@ class Ensemble:
             chi2=chi2,
             zscore=zscore,
             markov_per_order=markov_orders,
+            ljung_box=ljung_box,
+            runs=runs,
         )
 
 
@@ -223,9 +290,26 @@ def _fmt_chi2(chi2: ChiSquareResult | None) -> str:
     return f"chi2=p{chi2.p_value:.3f}{sig}({direction})"
 
 
+def _fmt_ljung_box(lb: LjungBoxResult | None) -> str:
+    if lb is None:
+        return "lb=n/a"
+    sig = "*" if lb.significant else " "
+    return f"lb=p{lb.p_value:.3f}{sig}(lag{lb.dominant_lag},r={lb.dominant_direction:+.3f})"
+
+
+def _fmt_runs(runs: RunsTestResult | None) -> str:
+    if runs is None:
+        return "runs=n/a"
+    sig = "*" if runs.significant else " "
+    call = "even" if runs.predicted_even else "odd"
+    return f"runs=z{runs.z:+.2f}{sig}({call})"
+
+
 def describe(result: EnsembleResult) -> str:
     votes_str = " ".join(_fmt_vote(v) for v in result.votes)
     chi2_str = _fmt_chi2(result.chi2)
+    lb_str = _fmt_ljung_box(result.ljung_box)
+    runs_str = _fmt_runs(result.runs)
     if result.combined_edge is not None and result.combined_se is not None:
         se = result.combined_se
         combined_str = (
@@ -237,6 +321,6 @@ def describe(result: EnsembleResult) -> str:
     verdict = f"TRADE {result.direction.value}" if result.should_trade and result.direction else "skip"
     reason = result.reasons[-1] if result.reasons else ""
     return (
-        f"{result.symbol} n={result.n} | {votes_str} {chi2_str} | {combined_str} "
+        f"{result.symbol} n={result.n} | {votes_str} {chi2_str} {lb_str} {runs_str} | {combined_str} "
         f"| agree={result.agreement_count}/{result.votes_available} | {verdict}: {reason}"
     )

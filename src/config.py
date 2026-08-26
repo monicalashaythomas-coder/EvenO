@@ -83,8 +83,15 @@ class TradingConfig:
     alpha: float = field(default_factory=lambda: _env_float("ALPHA", 0.01))
     min_edge: float = field(default_factory=lambda: _env_float("MIN_EDGE", 0.03))
     min_edge_sigma_multiple: float = field(default_factory=lambda: _env_float("MIN_EDGE_SIGMA_MULTIPLE", 2.0))
-    min_models_agreeing: int = field(default_factory=lambda: _env_int("MIN_MODELS_AGREEING", 4))
+    min_models_agreeing: int = field(default_factory=lambda: _env_int("MIN_MODELS_AGREEING", 6))
     min_markov_state_count: int = field(default_factory=lambda: _env_int("MIN_MARKOV_STATE_COUNT", 30))
+
+    # Ljung-Box / runs-test / ARMA layer -- see src/ensemble.py's docstring
+    # for how these three fit into the vote/gate split.
+    ljung_box_lags: int = field(default_factory=lambda: _env_int("LJUNG_BOX_LAGS", 10))
+    arma_ar_order: int = field(default_factory=lambda: _env_int("ARMA_AR_ORDER", 3))
+    arma_ma_order: int = field(default_factory=lambda: _env_int("ARMA_MA_ORDER", 1))
+    arma_min_n: int = field(default_factory=lambda: _env_int("ARMA_MIN_N", 150))
 
     # Risk / circuit breakers.
     max_daily_loss_pct: float = field(default_factory=lambda: _env_float("MAX_DAILY_LOSS_PCT", 10.0))
