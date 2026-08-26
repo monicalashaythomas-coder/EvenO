@@ -13,6 +13,7 @@ barrier is ever sent.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
 
 from src.deriv_client import DerivClient
@@ -32,6 +33,19 @@ class TradeAttempt:
     expected_value: float | None = None
     duration_ticks: int | None = None
     direction: Direction | None = None
+
+
+def _round_up_to_cents(price: float) -> float:
+    """Deriv rejects buy prices with more than 2 decimal places ('Price
+    provided can not have more than 2 decimal places'). ask_price *
+    (1 + slippage%) is an arbitrary float (e.g. 0.35 * 1.05 = 0.3675) that
+    almost never lands on a clean cent. Round UP, not to nearest/down --
+    this value is a max-acceptable-price ceiling for slippage tolerance,
+    so rounding up preserves (or slightly widens) that allowance; rounding
+    down or to-nearest could silently shrink it below what was intended
+    and cause spurious rejections on completely legitimate price moves.
+    """
+    return math.ceil(price * 100) / 100
 
 
 class Executor:
@@ -99,7 +113,8 @@ class Executor:
             )
 
         try:
-            buy_resp = await self.client.buy(proposal_id, price=ask_price * (1 + self.max_price_slippage_pct / 100))
+            max_price = _round_up_to_cents(ask_price * (1 + self.max_price_slippage_pct / 100))
+            buy_resp = await self.client.buy(proposal_id, price=max_price)
         except Exception as exc:  # noqa: BLE001
             logger.warning("%s: buy failed: %s", result.symbol, exc)
             return TradeAttempt(executed=False, reason=f"buy failed: {exc}", duration_ticks=duration)
