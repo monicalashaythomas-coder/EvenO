@@ -63,13 +63,13 @@ class TradingConfig:
     )
     # No BARRIER setting -- Even/Odd splits the digit space exactly in
     # half, always, regardless of symbol.
-    stake: float = field(default_factory=lambda: _env_float("STAKE", 1.0))
+    stake: float = field(default_factory=lambda: _env_float("STAKE", 0.35))
     currency: str = field(default_factory=lambda: os.getenv("CURRENCY", "USD"))
     duration_ticks: int = field(default_factory=lambda: _env_int("DURATION_TICKS", 1))
     max_price_slippage_pct: float = field(default_factory=lambda: _env_float("MAX_PRICE_SLIPPAGE_PCT", 5.0))
 
     duration_candidates: list[int] = field(default_factory=lambda: _env_int_list("DURATION_CANDIDATES", "1,3,5"))
-    duration_mc_samples: int = field(default_factory=lambda: _env_int("DURATION_MC_SAMPLES", 500))
+    duration_mc_samples: int = field(default_factory=lambda: _env_int("DURATION_MC_SAMPLES", 5000))
     duration_mc_block_size: int = field(default_factory=lambda: _env_int("DURATION_MC_BLOCK_SIZE", 10))
 
     window_sizes: list[int] = field(default_factory=lambda: [100, 250, 500, 1000])
@@ -83,7 +83,7 @@ class TradingConfig:
     alpha: float = field(default_factory=lambda: _env_float("ALPHA", 0.01))
     min_edge: float = field(default_factory=lambda: _env_float("MIN_EDGE", 0.03))
     min_edge_sigma_multiple: float = field(default_factory=lambda: _env_float("MIN_EDGE_SIGMA_MULTIPLE", 2.0))
-    min_models_agreeing: int = field(default_factory=lambda: _env_int("MIN_MODELS_AGREEING", 6))
+    min_models_agreeing: int = field(default_factory=lambda: _env_int("MIN_MODELS_AGREEING", 7))
     min_markov_state_count: int = field(default_factory=lambda: _env_int("MIN_MARKOV_STATE_COUNT", 30))
 
     # Ljung-Box / runs-test / ARMA layer -- see src/ensemble.py's docstring
@@ -108,7 +108,7 @@ class TradingConfig:
 
     # Martingale staking (off by default -- see src/martingale.py).
     martingale_enabled: bool = field(default_factory=lambda: _env_bool("MARTINGALE_ENABLED", False))
-    martingale_factor: float = field(default_factory=lambda: _env_float("MARTINGALE_FACTOR", 2.5))
+    martingale_factor: float = field(default_factory=lambda: _env_float("MARTINGALE_FACTOR", 1.18))
     martingale_max_steps: int = field(default_factory=lambda: _env_int("MARTINGALE_MAX_STEPS", 3))
 
 
