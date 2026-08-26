@@ -403,10 +403,14 @@ class DerivClient:
         if resp is None or resp.get("error"):
             raise DerivApiError(f"subscribe_ticks({symbol}) failed: {(resp or {}).get('error')}")
 
-    async def ticks_history(self, symbol: str, count: int = 5000) -> list[float]:
+    async def ticks_history(self, symbol: str, count: int = 5000) -> tuple[list[float], float | None]:
         """Pull recent tick history for cold-start seeding of the cumulative
         Markov tables -- returns quotes in chronological order, ready to be
         replayed through the same last_digit()/observe() path live ticks use.
+
+        Also returns the response's pip_size so callers can extract the true
+        last decimal digit instead of trusting Python's float repr (see
+        last_digit() in bot.py for why that matters).
         """
         resp = await self._send_with_id(
             {
@@ -420,7 +424,9 @@ class DerivClient:
         )
         if resp is None or resp.get("error"):
             raise DerivApiError(f"ticks_history({symbol}) failed: {(resp or {}).get('error')}")
-        return [float(p) for p in resp["history"]["prices"]]
+        prices = [float(p) for p in resp["history"]["prices"]]
+        pip_size = resp.get("pip_size")
+        return prices, (float(pip_size) if pip_size is not None else None)
 
     async def proposal(
         self, symbol: str, contract_type: str, amount: float, currency: str, duration_ticks: int,

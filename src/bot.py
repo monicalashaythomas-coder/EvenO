@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,8 +25,41 @@ LOG_EVERY_N_EVALUATIONS = 20  # sample non-trade evaluations to Supabase to boun
 MARKOV_SAVE_INTERVAL_S = 60  # how often cumulative markov counts get flushed to Supabase
 
 
-def last_digit(quote: float | str) -> int:
-    s = f"{quote}"
+def _decimals_from_pip_size(pip_size: float) -> int:
+    """Deriv's pip_size is always a clean power of ten (0.1, 0.01, 0.001, ...),
+    so this is exact -- unlike inferring decimal places from a formatted
+    string, which is exactly the kind of float-repr trap this function
+    exists to avoid elsewhere."""
+    if not pip_size or pip_size <= 0:
+        return 0
+    return max(0, round(-math.log10(pip_size)))
+
+
+def last_digit(quote: float | str, pip_size: float | None = None) -> int:
+    """Extract the last decimal digit of a Deriv quote.
+
+    BUG (fixed): this used to do `int(f"{quote}"[-1])`, i.e. read the last
+    character of Python's default float repr. Python drops trailing zeros
+    when stringifying a float (`f"{9327.520}"` -> "9327.52"), so any tick
+    whose true last digit was 0 got silently misread as the digit before
+    it. That undercounts one of the five even digits on every symbol, on
+    every tick -- which mechanically biases the whole even/odd count
+    toward odd, independent of anything the market is doing. It doesn't
+    show up as noise; it shows up as a suspiciously *unanimous* bias,
+    which is exactly what the logs showed.
+
+    Fix: format the quote to the symbol's actual quoted precision
+    (`pip_size`, which Deriv sends alongside every tick and in
+    ticks_history) before reading the last character, so a true trailing
+    zero survives. Falls back to the old str(quote) behavior only if no
+    pip_size is available (e.g. malformed/legacy payload) -- callers
+    should always pass pip_size in normal operation.
+    """
+    if pip_size is not None:
+        decimals = _decimals_from_pip_size(pip_size)
+        s = f"{float(quote):.{decimals}f}"
+    else:
+        s = f"{quote}"
     return int(s[-1])
 
 
@@ -82,6 +116,10 @@ class DigitEvenOddBot:
         self.learners: dict[str, Learner] = {}
         self.pending: dict[str, PendingPrediction | None] = {}
         self._eval_counter: dict[str, int] = {}
+        # Deriv sends pip_size with every tick and with ticks_history; cached
+        # per symbol so last_digit() always gets the real quoted precision
+        # instead of falling back to str(quote).
+        self.pip_sizes: dict[str, float] = {}
 
         for symbol in t.symbols:
             self.buffers[symbol] = RollingDigitBuffer(t.buffer_size)
@@ -142,14 +180,16 @@ class DigitEvenOddBot:
 
     async def _seed_markov_state(self, symbol: str, history_count: int = 5000) -> None:
         try:
-            prices = await self.client.ticks_history(symbol, count=history_count)
+            prices, pip_size = await self.client.ticks_history(symbol, count=history_count)
         except Exception:
             logger.exception("%s: markov seed failed, continuing without it", symbol)
             return
+        if pip_size:
+            self.pip_sizes[symbol] = pip_size
         markov = self.markov_layers[symbol]
         buffer = self.buffers[symbol]
         for price in prices:
-            digit = last_digit(price)
+            digit = last_digit(price, self.pip_sizes.get(symbol))
             markov.observe(buffer.window(), digit)
             buffer.push(digit)
         logger.info("%s: seeded markov state from %d historical ticks", symbol, len(prices))
@@ -189,7 +229,10 @@ class DigitEvenOddBot:
         quote = tick.get("quote")
         if quote is None:
             return
-        digit = last_digit(quote)
+        pip_size = tick.get("pip_size")
+        if pip_size:
+            self.pip_sizes[symbol] = pip_size
+        digit = last_digit(quote, self.pip_sizes.get(symbol))
         buffer = self.buffers[symbol]
         markov = self.markov_layers[symbol]
         learner = self.learners[symbol]
