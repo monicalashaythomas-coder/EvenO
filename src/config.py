@@ -59,7 +59,7 @@ class SupabaseConfig:
 @dataclass(frozen=True)
 class TradingConfig:
     symbols: list[str] = field(
-        default_factory=lambda: _env_list("SYMBOLS", "R_10,R_25,R_50,R_75,R_100")
+        default_factory=lambda: _env_list("SYMBOLS", "R_10,1HZ25V")
     )
     # No BARRIER setting -- Even/Odd splits the digit space exactly in
     # half, always, regardless of symbol.
@@ -68,7 +68,7 @@ class TradingConfig:
     duration_ticks: int = field(default_factory=lambda: _env_int("DURATION_TICKS", 1))
     max_price_slippage_pct: float = field(default_factory=lambda: _env_float("MAX_PRICE_SLIPPAGE_PCT", 5.0))
 
-    duration_candidates: list[int] = field(default_factory=lambda: _env_int_list("DURATION_CANDIDATES", "1,3,5"))
+    duration_candidates: list[int] = field(default_factory=lambda: _env_int_list("DURATION_CANDIDATES", "1,5"))
     duration_mc_samples: int = field(default_factory=lambda: _env_int("DURATION_MC_SAMPLES", 5000))
     duration_mc_block_size: int = field(default_factory=lambda: _env_int("DURATION_MC_BLOCK_SIZE", 10))
 
@@ -83,7 +83,7 @@ class TradingConfig:
     alpha: float = field(default_factory=lambda: _env_float("ALPHA", 0.01))
     min_edge: float = field(default_factory=lambda: _env_float("MIN_EDGE", 0.03))
     min_edge_sigma_multiple: float = field(default_factory=lambda: _env_float("MIN_EDGE_SIGMA_MULTIPLE", 2.0))
-    min_models_agreeing: int = field(default_factory=lambda: _env_int("MIN_MODELS_AGREEING", 7))
+    min_models_agreeing: int = field(default_factory=lambda: _env_int("MIN_MODELS_AGREEING", 8))
     min_markov_state_count: int = field(default_factory=lambda: _env_int("MIN_MARKOV_STATE_COUNT", 30))
 
     # Ljung-Box / runs-test / ARMA layer -- see src/ensemble.py's docstring
@@ -94,7 +94,7 @@ class TradingConfig:
     arma_min_n: int = field(default_factory=lambda: _env_int("ARMA_MIN_N", 150))
 
     # Risk / circuit breakers.
-    max_daily_loss_pct: float = field(default_factory=lambda: _env_float("MAX_DAILY_LOSS_PCT", 10.0))
+    max_daily_loss_pct: float = field(default_factory=lambda: _env_float("MAX_DAILY_LOSS_PCT", 100.0))
     max_consecutive_losses: int = field(default_factory=lambda: _env_int("MAX_CONSECUTIVE_LOSSES", 6))
     max_concurrent_open: int = field(default_factory=lambda: _env_int("MAX_CONCURRENT_OPEN", 1))
     cooldown_after_trade_s: float = field(default_factory=lambda: _env_float("COOLDOWN_AFTER_TRADE_S", 0.0))
@@ -108,7 +108,7 @@ class TradingConfig:
 
     # Martingale staking (off by default -- see src/martingale.py).
     martingale_enabled: bool = field(default_factory=lambda: _env_bool("MARTINGALE_ENABLED", False))
-    martingale_factor: float = field(default_factory=lambda: _env_float("MARTINGALE_FACTOR", 1.18))
+    martingale_factor: float = field(default_factory=lambda: _env_float("MARTINGALE_FACTOR", 1.01))
     martingale_max_steps: int = field(default_factory=lambda: _env_int("MARTINGALE_MAX_STEPS", 3))
 
 
