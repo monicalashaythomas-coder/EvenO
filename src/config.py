@@ -59,7 +59,7 @@ class SupabaseConfig:
 @dataclass(frozen=True)
 class TradingConfig:
     symbols: list[str] = field(
-        default_factory=lambda: _env_list("SYMBOLS", "R_10,1HZ25V")
+        default_factory=lambda: _env_list("SYMBOLS", "R_10,R_100,RDBEAR")
     )
     # No BARRIER setting -- Even/Odd splits the digit space exactly in
     # half, always, regardless of symbol.
@@ -108,7 +108,7 @@ class TradingConfig:
 
     # Martingale staking (off by default -- see src/martingale.py).
     martingale_enabled: bool = field(default_factory=lambda: _env_bool("MARTINGALE_ENABLED", False))
-    martingale_factor: float = field(default_factory=lambda: _env_float("MARTINGALE_FACTOR", 1.01))
+    martingale_factor: float = field(default_factory=lambda: _env_float("MARTINGALE_FACTOR", 1.35))
     martingale_max_steps: int = field(default_factory=lambda: _env_int("MARTINGALE_MAX_STEPS", 3))
 
 
